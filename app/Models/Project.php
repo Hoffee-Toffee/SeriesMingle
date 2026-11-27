@@ -38,9 +38,9 @@ class Project extends Model
         'data' => 'array',
         'show_streaks' => 'boolean',
         'group_streaks' => 'boolean',
-        'streak_duration' => 'integer',
+        'streak_duration' => 'float',
         'streaks_per_session' => 'integer',
-        'session_duration' => 'integer',
+        'session_duration' => 'float',
         'last_modified' => 'integer',
     ];
 

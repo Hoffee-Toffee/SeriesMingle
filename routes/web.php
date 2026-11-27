@@ -4,11 +4,35 @@ use App\Livewire\Dashboard;
 use App\Livewire\ProjectEditor;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\ScheduleGeneratorService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('home');
+Route::get('/', function (ScheduleGeneratorService $scheduleGenerator) {
+    $examplePath = base_path('client/files/example.json');
+    $example = file_exists($examplePath) ? json_decode(file_get_contents($examplePath), true) : [];
+
+    $scheduleData = $scheduleGenerator->generate(
+        $example['layers'] ?? [],
+        $example['data'] ?? [],
+        'normal',
+        null,
+        $example['titles'] ?? [],
+        0,
+        0,
+        true,
+        false
+    );
+
+    if (isset($scheduleData['colors']['movie'][0]['color'], $scheduleData['colors']['movie'][1]['color'])) {
+        $c0 = $scheduleData['colors']['movie'][0]['color'];
+        $scheduleData['colors']['movie'][0]['color'] = $scheduleData['colors']['movie'][1]['color'];
+        $scheduleData['colors']['movie'][1]['color'] = $c0;
+    }
+
+    return view('home', [
+        'exampleSchedule' => $scheduleData,
+    ]);
 })->name('home');
 
 Route::get('/sitemap.xml', function () {
@@ -59,3 +83,5 @@ Route::middleware('auth')->group(function () {
 });
 
 require __DIR__.'/auth.php';
+
+Route::fallback(fn () => response()->view('errors.404', [], 404));

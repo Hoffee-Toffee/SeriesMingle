@@ -99,6 +99,6 @@ class Dashboard extends Component
         return view('livewire.dashboard', [
             'ownedProjects' => $ownedProjects,
             'joinedProjects' => $joinedProjects,
-        ])->layout('layouts.app', ['page' => 'dashboard']);
+        ])->layout('layouts.app', ['page' => 'dashboard'])->title('Dashboard | SeriesMingle');
     }
 }

@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Project;
 use App\Services\GoogleBooksService;
+use App\Services\ScheduleGeneratorService;
 use App\Services\TmdbService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -24,13 +25,19 @@ class ProjectEditor extends Component
 
     public array $mediaData = [];
 
-    public string $spaceMultiParters = 'normally';
+    public ?string $bookmark = null;
 
-    public ?int $streakDuration = null;
+    public string $spaceMultiParters = 'normal';
+
+    public float|int $streak = 0;
+
+    public float|int $goal = 0;
+
+    public ?float $streakDuration = null;
 
     public ?int $streaksPerSession = null;
 
-    public ?int $sessionDuration = null;
+    public ?float $sessionDuration = null;
 
     public bool $showStreaks = true;
 
@@ -48,7 +55,11 @@ class ProjectEditor extends Component
 
     public ?int $activeTargetLayer = null;
 
-    public array $entrySettings = [];
+    /**
+     * Shown when an edit is attempted while a bookmark exists: completed content must be removed first,
+     * because edits would otherwise shift entry positions out from under the bookmark.
+     */
+    public bool $showRipplePopup = false;
 
     public function mount(Project $project)
     {
@@ -59,7 +70,22 @@ class ProjectEditor extends Component
         $this->layers = $this->mapStoredLayers($project->layers ?? []) ?: [[]];
         $this->titles = $project->titles ?? [];
         $this->mediaData = $project->data ?? [];
-        $this->spaceMultiParters = $project->space_multi_parters ?? 'normally';
+        $this->bookmark = $project->bookmark;
+
+        $mp = $project->space_multi_parters ?? 'normal';
+        $this->spaceMultiParters = match ($mp) {
+            'closer' => 'closer',
+            'consecutive', 'consec' => 'consec',
+            default => 'normal',
+        };
+
+        $this->streak = (float) ($project->streak_duration ?? 0);
+        if ($this->streak > 0) {
+            $this->goal = (int) ($project->streaks_per_session ?? 0);
+        } else {
+            $this->goal = (float) ($project->session_duration ?? 0);
+        }
+
         $this->streakDuration = $project->streak_duration;
         $this->streaksPerSession = $project->streaks_per_session;
         $this->sessionDuration = $project->session_duration;
@@ -164,15 +190,50 @@ class ProjectEditor extends Component
     public function addLayer()
     {
         $this->authorizeProjectAccess();
+        if ($this->blockedByBookmark()) {
+            return;
+        }
+
         $this->layers[] = [];
         $this->titles[] = null;
         $this->save();
+    }
+
+    public function updateLayerTitle(int $index, string $title): void
+    {
+        $this->authorizeProjectAccess();
+        abort_unless(array_key_exists($index, $this->layers), 404);
+
+        for ($i = count($this->titles); $i < $index; $i++) {
+            $this->titles[$i] = null;
+        }
+
+        $this->titles[$index] = trim($title) !== '' ? trim($title) : null;
+        $this->save();
+    }
+
+    /**
+     * Ask the user to remove completed content before an edit, as the original editor did.
+     */
+    public function requestRippleConfirmation(): void
+    {
+        $this->authorizeProjectAccess();
+        $this->showRipplePopup = $this->bookmark !== null;
+    }
+
+    public function dismissRipplePopup(): void
+    {
+        $this->authorizeProjectAccess();
+        $this->showRipplePopup = false;
     }
 
     public function removeLayer(int $index)
     {
         $this->authorizeProjectAccess();
         abort_unless(array_key_exists($index, $this->layers), 404);
+        if ($this->blockedByBookmark()) {
+            return;
+        }
 
         array_splice($this->layers, $index, 1);
         array_splice($this->titles, $index, 1);
@@ -187,6 +248,9 @@ class ProjectEditor extends Component
                 && array_key_exists($entryIndex, $this->layers[$layerIndex]),
             404,
         );
+        if ($this->blockedByBookmark()) {
+            return;
+        }
 
         array_splice($this->layers[$layerIndex], $entryIndex, 1);
         $this->save();
@@ -214,6 +278,9 @@ class ProjectEditor extends Component
                     : count($this->layers[$targetLayer])),
             404,
         );
+        if ($this->blockedByBookmark()) {
+            return;
+        }
 
         $entry = $this->layers[$sourceLayer][$sourceIndex];
         array_splice($this->layers[$sourceLayer], $sourceIndex, 1);
@@ -242,6 +309,7 @@ class ProjectEditor extends Component
             'repeat' => 5,
             'offset' => 0,
             'term' => 'Part',
+            'runtime' => 30,
         ];
         $this->layers[$layerIndex][] = ['ref' => ['custom', $customId]];
 
@@ -259,23 +327,27 @@ class ProjectEditor extends Component
         $this->save();
     }
 
-    public function cycleEntrySetting(int $layerIndex, int $entryIndex): void
+    public function updateBarrier(int $layerIndex, int $entryIndex, string $value): void
     {
         $this->authorizeProjectAccess();
         $entry = $this->layers[$layerIndex][$entryIndex] ?? null;
-        abort_unless(is_array($entry) && isset($entry['ref'][0], $entry['ref'][1]), 404);
-        $type = $entry['ref'][0];
-        abort_unless(in_array($type, ['custom', 'tv'], true), 404);
+        abort_unless(is_array($entry) && array_key_exists('barrier', $entry), 404);
+        abort_unless($value === '' || is_numeric($value), 422, 'Enter a percentage.');
+        if ($this->blockedByBookmark()) {
+            return;
+        }
 
-        $key = $type.'-'.$entry['ref'][1];
-        $settingCount = $type === 'custom' ? 4 : 2;
-        $this->entrySettings[$key] = (($this->entrySettings[$key] ?? 0) + 1) % $settingCount;
+        $this->layers[$layerIndex][$entryIndex]['barrier'] = max(0, min(100, (float) $value));
+        $this->save();
     }
 
     public function updateTvRange(int $layerIndex, int $entryIndex, string $endpoint, string $value): void
     {
         $this->authorizeProjectAccess();
         abort_unless(in_array($endpoint, ['start', 'end'], true), 404);
+        if ($this->blockedByBookmark()) {
+            return;
+        }
 
         $entry = $this->layers[$layerIndex][$entryIndex] ?? null;
         abort_unless(
@@ -313,6 +385,9 @@ class ProjectEditor extends Component
 
         $customId = $entry['ref'][1];
         abort_unless(is_array($this->mediaData['custom'][$customId] ?? null), 404);
+        if ($this->blockedByBookmark()) {
+            return;
+        }
 
         if ($setting === 'term') {
             $this->mediaData['custom'][$customId]['term'] = trim($value)
@@ -379,6 +454,9 @@ class ProjectEditor extends Component
         $mediaId = filter_var($id, FILTER_VALIDATE_INT);
         abort_unless($mediaId !== false && $mediaId > 0, 404);
         abort_unless(is_array($this->mediaData[$type][$mediaId] ?? null), 404);
+        if ($this->blockedByBookmark()) {
+            return;
+        }
 
         $this->mediaRefreshError = null;
 
@@ -494,6 +572,215 @@ class ProjectEditor extends Component
         $this->save();
     }
 
+    public function toggleBookmark(?string $posId): void
+    {
+        $this->authorizeProjectAccess();
+        if ($this->bookmark === $posId) {
+            $this->bookmark = null;
+        } else {
+            $this->bookmark = $posId;
+        }
+        $this->save();
+    }
+
+    public function setMpSpacing(string $spacing): void
+    {
+        $this->authorizeProjectAccess();
+        if (in_array($spacing, ['normal', 'closer', 'consec'], true) && ! $this->blockedByBookmark()) {
+            $this->spaceMultiParters = $spacing;
+            $this->save();
+        }
+    }
+
+    public function updateStreak($value): void
+    {
+        $this->authorizeProjectAccess();
+        if ($this->blockedByBookmark()) {
+            return;
+        }
+
+        $this->streak = max(0, (float) $value);
+        $this->save();
+    }
+
+    public function updateGoal($value): void
+    {
+        $this->authorizeProjectAccess();
+        if ($this->blockedByBookmark()) {
+            return;
+        }
+
+        $this->goal = max(0, (float) $value);
+        $this->save();
+    }
+
+    public function toggleShowStreaks(): void
+    {
+        $this->authorizeProjectAccess();
+        if ($this->blockedByBookmark()) {
+            return;
+        }
+
+        $this->showStreaks = ! $this->showStreaks;
+        $this->save();
+    }
+
+    public function toggleGroupStreaks(): void
+    {
+        $this->authorizeProjectAccess();
+        if ($this->blockedByBookmark()) {
+            return;
+        }
+
+        $this->groupStreaks = ! $this->groupStreaks;
+        $this->save();
+    }
+
+    public function loadExample(): void
+    {
+        $this->authorizeProjectAccess();
+        $path = base_path('client/files/example.json');
+        if (! file_exists($path)) {
+            return;
+        }
+        $example = json_decode(file_get_contents($path), true);
+        if (! is_array($example)) {
+            return;
+        }
+
+        $this->title = $example['title'] ?? 'Example Schedule';
+        $this->description = $example['description'] ?? '';
+        $this->layers = $this->mapStoredLayers($example['layers'] ?? []);
+        $this->titles = $example['titles'] ?? [];
+        $this->mediaData = $example['data'] ?? [];
+        $this->bookmark = null;
+
+        $mp = $example['mpSpacing'] ?? 'normal';
+        $this->spaceMultiParters = in_array($mp, ['normal', 'closer', 'consec'], true) ? $mp : 'normal';
+
+        $this->streak = (float) ($example['streak'] ?? 0);
+        $this->goal = (float) ($example['goal'] ?? 0);
+        $this->showStreaks = $example['showStreaks'] ?? true;
+        $this->groupStreaks = $example['groupStreaks'] ?? false;
+
+        $this->save();
+    }
+
+    public function clearSchedule(): void
+    {
+        $this->authorizeProjectAccess();
+        $this->layers = [[]];
+        $this->mediaData = [
+            'tv' => [],
+            'movie' => [],
+            'custom' => [],
+            'book' => [],
+        ];
+        $this->titles = [];
+        $this->bookmark = null;
+        $this->save();
+    }
+
+    public function removeWatched(): void
+    {
+        $this->authorizeProjectAccess();
+
+        $scheduleData = app(ScheduleGeneratorService::class)->generate(
+            $this->layers,
+            $this->mediaData,
+            $this->spaceMultiParters,
+            $this->bookmark,
+            $this->titles,
+            (float) $this->streak,
+            (int) $this->goal,
+            $this->showStreaks,
+            $this->groupStreaks,
+        );
+
+        $schedule = $scheduleData['schedule'];
+        $seenProgress = [];
+
+        for ($i = count($schedule) - 1; $i >= 0; $i--) {
+            $entry = $schedule[$i];
+            if (array_key_exists('barrier', $entry)) {
+                continue;
+            }
+            $showId = $entry['show_id'] ?? $entry['id'] ?? null;
+            $type = $entry['type'] ?? (isset($entry['show_id']) ? 'episode' : '');
+            $id = ($entry['layer'] ?? 0).'-'.($entry['layer_id'] ?? 0).'-'.$type.'-'.$showId;
+
+            if (empty($entry['show']) && ! isset($seenProgress[$id])) {
+                $seenProgress[$id] = $entry;
+            }
+        }
+
+        foreach ($seenProgress as $entry) {
+            $l = $entry['layer'];
+            $lid = $entry['layer_id'];
+            $type = $entry['type'] ?? (isset($entry['show_id']) ? 'episode' : '');
+
+            if ($type === 'movie' || $type === 'book') {
+                unset($this->layers[$l][$lid]);
+            } elseif ($type === 'episode' || isset($entry['show_id'])) {
+                $show = $this->mediaData['tv'][$entry['show_id']] ?? null;
+                if ($show && isset($show['seasons'])) {
+                    $episodes = [];
+                    foreach ($show['seasons'] as $season) {
+                        foreach ($season['episodes'] ?? [] as $ep) {
+                            $episodes[] = array_merge($ep, [
+                                'pos' => $season['season'].':'.$ep['episode'],
+                            ]);
+                        }
+                    }
+
+                    $currentId = $entry['id'];
+                    $currentPosIndex = null;
+                    foreach ($episodes as $idx => $ep) {
+                        if (($ep['id'] ?? null) == $currentId) {
+                            $currentPosIndex = $idx;
+                            break;
+                        }
+                    }
+
+                    $currentEntryInLayer = $this->layers[$l][$lid] ?? [];
+                    $endPos = $currentEntryInLayer['end'] ?? null;
+                    $nextEpisode = ($currentPosIndex !== null && isset($episodes[$currentPosIndex + 1]))
+                        ? $episodes[$currentPosIndex + 1]
+                        : null;
+
+                    if ($nextEpisode && $nextEpisode['pos'] !== $endPos) {
+                        $this->layers[$l][$lid]['start'] = $nextEpisode['pos'];
+                    } else {
+                        unset($this->layers[$l][$lid]);
+                    }
+                }
+            } elseif ($type === 'custom') {
+                $customId = $entry['set'] ?? $entry['id'];
+                $customData = $this->mediaData['custom'][$customId] ?? null;
+                if ($customData) {
+                    $customIndices = $scheduleData['colors']['custom'][$customId]['indices'] ?? [];
+                    $posIndexInCustom = array_search($entry['posIndex'] ?? -1, $customIndices, true);
+                    $newRepeat = ($customData['repeat'] ?? 1) - ($posIndexInCustom !== false ? $posIndexInCustom : 0) - 1;
+
+                    if ($newRepeat > 0) {
+                        $this->mediaData['custom'][$customId]['repeat'] = $newRepeat;
+                        $this->mediaData['custom'][$customId]['offset'] = ($customData['repeat'] ?? 1) - $newRepeat + ($customData['offset'] ?? 0);
+                    } else {
+                        unset($this->layers[$l][$lid]);
+                    }
+                }
+            }
+        }
+
+        // Re-index layers
+        foreach ($this->layers as $lIdx => $lEntries) {
+            $this->layers[$lIdx] = array_values($lEntries);
+        }
+        $this->bookmark = null;
+        $this->showRipplePopup = false;
+        $this->save();
+    }
+
     public function save()
     {
         $this->authorizeProjectAccess();
@@ -505,12 +792,20 @@ class ProjectEditor extends Component
             ? $this->description
             : ($this->project->description ?: 'No Description');
 
+        $streak = max(0, (float) $this->streak);
+        $goal = max(0, (float) $this->goal);
+
+        $this->streakDuration = $streak > 0 ? $streak : null;
+        $this->streaksPerSession = $streak > 0 ? (int) $goal : null;
+        $this->sessionDuration = $streak == 0 ? $goal : null;
+
         $this->project->update([
             'title' => $this->title,
             'description' => $this->description,
             'layers' => $this->mapEditorLayersToStorage($this->layers),
             'titles' => array_values($this->titles),
             'data' => $this->mediaData,
+            'bookmark' => $this->bookmark,
             'space_multi_parters' => $this->spaceMultiParters,
             'streak_duration' => $this->streakDuration,
             'streaks_per_session' => $this->streaksPerSession,
@@ -519,6 +814,21 @@ class ProjectEditor extends Component
             'group_streaks' => $this->groupStreaks,
             'last_modified' => time() * 1000,
         ]);
+    }
+
+    /**
+     * Edits that shift entry positions are refused while a bookmark exists; the user is
+     * prompted to remove completed content first instead.
+     */
+    private function blockedByBookmark(): bool
+    {
+        if ($this->bookmark === null) {
+            return false;
+        }
+
+        $this->showRipplePopup = true;
+
+        return true;
     }
 
     private function authorizeProjectAccess(): void
@@ -570,9 +880,22 @@ class ProjectEditor extends Component
         return $storedLayers;
     }
 
-    public function render()
+    public function render(ScheduleGeneratorService $scheduleGenerator)
     {
-        return view('livewire.project-editor')
-            ->layout('layouts.app', ['page' => 'project']);
+        $scheduleData = $scheduleGenerator->generate(
+            $this->layers,
+            $this->mediaData,
+            $this->spaceMultiParters,
+            $this->bookmark,
+            $this->titles,
+            (float) $this->streak,
+            (float) $this->goal,
+            $this->showStreaks,
+            $this->groupStreaks,
+        );
+
+        return view('livewire.project-editor', [
+            'scheduleData' => $scheduleData,
+        ])->layout('layouts.app', ['page' => 'project'])->title($this->title.' | SeriesMingle');
     }
 }

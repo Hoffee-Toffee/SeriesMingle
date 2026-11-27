@@ -109,7 +109,7 @@
   width: 100%;
 }
 #app #home main > div div h2 {
-  font-family: "Aber Mono";
+  font-family: "Aber Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   text-shadow: 0 0 5px var(--textMain), 0 0 10px var(--textMain), 0 0 15px var(--textMain);
   position: absolute;
   font-size: 2rem;

@@ -942,127 +942,16 @@
 .fadein {
   animation: fadein 1s linear;
 }
-#project > main > .project-content {
-  max-width: none;
-  margin: 0;
-  padding: 0;
+
+/* ---- Laravel-only additions (not in client/styles) ---- */
+
+/* SortableJS (wire:sort) uses .outline for the placeholder and .overlay for the dragged copy,
+   matching the original dnd-kit classes; stop text being selected while dragging. */
+#layerContainer:has(.sortable-chosen) {
+  user-select: none;
 }
 
-#project .error {
-  color: var(--textSec);
-  text-align: center;
-}
-
-#project-details input.setTitle {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--textSec);
-  text-align: center;
-  font-size: 1.5em;
-  line-height: normal;
-  font-weight: normal;
-  outline: none;
-}
-
-#project-details textarea.setDescription {
-  box-sizing: content-box;
-  width: fit-content;
-  max-width: calc(100vw - 4em);
-  background: var(--bgMain);
-  color: var(--textSec);
-  border: 2px solid var(--bgBorder);
-  padding: 5px 10px;
-  margin-top: 10px;
-  text-align: center;
-}
-
-#project-details textarea.setDescription {
-  font: inherit;
-  line-height: normal;
-  min-height: 2.5em;
-  resize: none;
-}
-
-#layerContainer > details > summary {
-  width: max-content;
-}
-
-#layerContainer > details > .layers,
-#layerContainer > details > .layers > .layer > details > .options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-#layerContainer > details > .layers > .layer {
-  flex: 1 1 100%;
-}
-
-#layerContainer > details > .layers > .layer .entry {
-  display: inline-block;
-  min-height: 35px;
-  align-content: center;
-  padding: 0.3em 0.5em;
-  border: var(--buttonSec) 2px solid;
-  border-radius: 0.3em;
-  background-color: var(--buttonBg);
-  color: var(--linkSec);
-}
-
-#layerContainer .sortable-ghost {
-  border-style: dashed;
-  opacity: 0.5;
-  filter: grayscale(0.5);
-}
-
-#layerContainer > details > .layers > .layer .entry-title,
-#layerContainer > details > .layers > .layer > details > summary legend .layer-title {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  outline: none;
-}
-
-#layerContainer > details > .layers > .layer .entry-title {
-  font-size: 0.875em;
-  max-width: calc(100vw - 160px);
-  padding: 0;
-}
-
-#layerContainer > details > .layers > .layer > details > summary legend .layer-title {
-  max-width: calc(100vw - 100px);
-  padding: 0;
-}
-
-#layerContainer > details > .layers > .layer > details > summary legend .layer-title::placeholder {
-  color: inherit;
-  opacity: 0.5;
-}
-
-#layerContainer > details > .layers > .layer > details > summary {
-  list-style-position: outside;
-  margin-top: -20px;
-  margin-left: 20px;
-  width: max-content;
-}
-
-#layerContainer > details > .layers > .layer > details > summary legend {
-  width: fit-content;
-  padding: 5px 10px;
-  margin-left: -25px;
-  background-color: var(--bgSec);
-}
-
-#layerContainer > details > .layers > .layer > details > button[aria-label="Remove layer"] {
-  position: absolute;
-  right: 0.75em;
-  top: 0.5em;
-  bottom: 0.5em;
-}
-
+/* Dim results while a selection is being added (the original did this with inline styles). */
 #project .search-modal .result-item.search-result-loading {
   opacity: 0.6;
   pointer-events: none;

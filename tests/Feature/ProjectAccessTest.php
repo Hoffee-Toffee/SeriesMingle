@@ -206,8 +206,6 @@ class ProjectAccessTest extends TestCase
 
         Livewire::actingAs($owner)
             ->test(ProjectEditor::class, ['project' => $project])
-            ->call('cycleEntrySetting', 0, 0)
-            ->assertSet('entrySettings.custom-1', 1)
             ->call('updateCustomSetting', 0, 0, 'repeat', '0')
             ->call('updateCustomSetting', 0, 0, 'offset', '4')
             ->call('updateCustomSetting', 0, 0, 'term', 'Episode')
@@ -439,7 +437,6 @@ class ProjectAccessTest extends TestCase
             ->call('selectMediaForLayer', 0, 'tv', 42)
             ->assertSee('Start:')
             ->assertSee('S1E1: Encounter at Farpoint')
-            ->call('cycleEntrySetting', 0, 0)
             ->assertSee('End:')
             ->assertSee('S1E2: The Naked Now')
             ->call('updateTvRange', 0, 0, 'start', '1:2')

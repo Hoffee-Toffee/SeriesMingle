@@ -117,11 +117,11 @@ class ConvertReactToBladeCommandTest extends TestCase
         File::makeDirectory($projectRoot.'/resources/views/layouts', 0755, true);
         File::put($projectRoot.'/resources/views/home.blade.php', 'Original live view');
         File::copy(
-            base_path('resources/views/livewire/project-editor.blade.php'),
+            base_path('tests/Fixtures/ReactToBlade/views/project-editor.blade.php'),
             $projectRoot.'/resources/views/livewire/project-editor.blade.php',
         );
         File::copy(
-            base_path('resources/views/layouts/app.blade.php'),
+            base_path('tests/Fixtures/ReactToBlade/views/app.blade.php'),
             $projectRoot.'/resources/views/layouts/app.blade.php',
         );
 

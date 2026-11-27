@@ -10,6 +10,7 @@
     @vite(['resources/js/app.js'])
 </head>
 <body>
+@include('components.react-mapped.loading')
     <div id="app">
         <div id="login">
             <main>

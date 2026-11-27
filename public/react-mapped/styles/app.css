@@ -26,22 +26,6 @@
   --transition-time: 0.3s;
 }
 
-@font-face {
-  font-family: "Aber Mono";
-  src: url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.eot");
-  src: url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.eot?#iefix") format("embedded-opentype"), url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.woff") format("woff"), url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.woff2") format("woff2"), url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.ttf") format("truetype"), url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.svg#Aber Mono") format("svg");
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Fredoka One";
-  src: url("https://db.onlinewebfonts.com/t/5165c0facbfede7afe6c9ef3fd635f11.eot");
-  src: url("https://db.onlinewebfonts.com/t/5165c0facbfede7afe6c9ef3fd635f11.eot?#iefix") format("embedded-opentype"), url("https://db.onlinewebfonts.com/t/5165c0facbfede7afe6c9ef3fd635f11.woff") format("woff"), url("https://db.onlinewebfonts.com/t/5165c0facbfede7afe6c9ef3fd635f11.woff2") format("woff2"), url("https://db.onlinewebfonts.com/t/5165c0facbfede7afe6c9ef3fd635f11.ttf") format("truetype"), url("https://db.onlinewebfonts.com/t/5165c0facbfede7afe6c9ef3fd635f11.svg#Fredoka One") format("svg");
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
 ::-webkit-scrollbar {
   width: 10px;
 }
@@ -225,9 +209,14 @@ header #nav-toggle-label span {
     transform: rotate(-45deg);
   }
 }
+
+/* ---- Laravel-only additions (not in client/styles) ---- */
+
+/* Logout is a POST form in Laravel; make its button look like the other nav links. */
 #app header .react-mapped-logout {
   display: contents;
 }
+
 #app header nav .react-mapped-logout-button {
   align-self: center;
   border: 0;
@@ -237,10 +226,103 @@ header #nav-toggle-label span {
   font: inherit;
   cursor: pointer;
 }
+
 #app header nav .react-mapped-logout-button:hover {
   color: var(--hoverSec);
 }
-#app #dashboard > header,
-#app #project > header {
-  box-sizing: content-box;
+
+/* Loading overlay: no opaque rings or inset shadows, so it blends with any background. */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--bgSec) 65%, transparent) 0, transparent 140px);
+  transition: opacity 0.4s ease, visibility 0s linear 0s;
+}
+
+#loading.loaded {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+}
+
+#loading.loading {
+  opacity: 1;
+  visibility: visible;
+}
+
+#loading .lds-ripple {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  box-shadow: none;
+  outline: none;
+  border-radius: 50%;
+}
+
+#loading .lds-ripple div {
+  position: absolute;
+  inset: 46px;
+  margin: 0;
+  outline: none;
+  border: 4px solid var(--laneOdd);
+  border-radius: 50%;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--laneOdd) 60%, transparent);
+  opacity: 0;
+  animation: sm-loading-ripple 1s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+#loading .lds-ripple div:nth-child(2) {
+  border-color: var(--laneEven);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--laneEven) 60%, transparent);
+  animation-delay: -0.5s;
+}
+
+@keyframes sm-loading-ripple {
+  0% {
+    inset: 46px;
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  100% {
+    inset: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #loading .lds-ripple div {
+    animation-duration: 2.5s;
+  }
+}
+
+/* Alpine: hide elements until initialised (used for the inactive entry settings). */
+[x-cloak] {
+  display: none !important;
+}
+
+/* Self-hosted fonts. The original loaded these from db.onlinewebfonts.com, which refuses some
+   clients; later @font-face rules with the same descriptors take precedence over the ones above. */
+@font-face {
+  font-family: "Fredoka One";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/fredoka-one-latin-400-normal.woff2") format("woff2"),
+    url("../assets/fonts/fredoka-one-latin-400-normal.woff") format("woff");
+}
+
+/* Aber Mono: uses a local copy when public/react-mapped/assets/fonts/aber-mono.woff2 exists,
+   otherwise falls back to the original remote host. */
+@font-face {
+  font-family: "Aber Mono";
+  font-display: swap;
+  src: url("../assets/fonts/aber-mono.woff2") format("woff2"),
+    url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.woff2") format("woff2"),
+    url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.woff") format("woff");
 }
