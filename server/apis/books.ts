@@ -57,9 +57,13 @@ router.get('/search/books', async (req, res) => {
 router.get('/book', async (req, res) => {
   const selfLink = req.query.selfLink;
   if (!selfLink || typeof selfLink !== 'string') return res.status(400).json({ error: 'Missing selfLink' });
+  // Only Google Books' own addresses: this is fetched from the server (with the API key), so any other would let
+  // a visitor reach things only the server can, or send the key elsewhere.
+  if (!/^https?:\/\/(www\.)?googleapis\.com\/books\/v1\/volumes\/[\w-]+$/.test(selfLink)) return res.status(400).json({ error: 'Invalid selfLink' });
   try {
     const apiKey = process.env.GOOGLE_BOOKS_API_KEY;
-    const url = apiKey ? `${selfLink}?key=${apiKey}` : selfLink;
+    const volume = selfLink.replace(/^http:/, 'https:');
+    const url = apiKey ? `${volume}?key=${apiKey}` : volume;
     const response = await fetch(url);
     const item = await response.json();
     const book = extractBookInfo(item);
