@@ -22,7 +22,6 @@ const api = {
     Authorization: 'Bearer ' + process.env.TMDB_API_KEY,
   },
 }
-console.log(api)
 
 router.get('/search', async (req, res) => {
   const url =
