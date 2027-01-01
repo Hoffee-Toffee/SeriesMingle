@@ -15,6 +15,11 @@ return [
         'key' => env('TMDB_API_KEY', ''),
     ],
 
+    // The web key of the Firebase project that accounts come from; leave empty once everyone has moved
+    'firebase' => [
+        'key' => env('FIREBASE_WEB_API_KEY'),
+    ],
+
     'google_books' => [
         'key' => env('GOOGLE_BOOKS_API_KEY'),
     ],
