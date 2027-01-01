@@ -48,6 +48,12 @@
             <span class="setDescription" contenteditable="true"
                 x-on:blur="if (! $el.innerText.trim()) { $el.innerText = @js($description) } else { $wire.description = $el.innerText; $wire.save() }">{{ $description }}</span>
         </div>
+        @if($reloadedElsewhere)
+            <p role="alert" style="color: var(--textSec); text-align: center">This schedule was changed somewhere else, so your last change wasn't saved. You're now looking at the latest version.</p>
+        @endif
+        @if($awaitingImdbIds)
+            <span hidden wire:poll.10s="fillImdbIds"></span>
+        @endif
         @if($mediaRefreshError)
             <p role="alert" style="color: var(--textSec); text-align: center">{{ $mediaRefreshError }}</p>
         @endif

@@ -88,7 +88,7 @@
                                 <optgroup label="Season {{ $season['season'] }}">
                                     @foreach($season['episodes'] as $episode)
                                         @php($position = $season['season'].':'.$episode['episode'])
-                                        <option value="{{ $position }}" @selected((string) ($item[$setting['field']] ?? '') === $position)>{{ 'S'.$season['season'].'E'.$episode['episode'].': '.$episode['title'] }}</option>
+                                        <option value="{{ $position }}" @selected((string) ($item[$setting['field']] ?? '') === $position)>{{ 'S'.$season['season'].'E'.$episode['episode'].': '.($episode['title'] ?? '') }}</option>
                                     @endforeach
                                 </optgroup>
                             @endforeach

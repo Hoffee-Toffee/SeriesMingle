@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Jobs\FetchImdbIds;
 use App\Models\Project;
 use App\Services\GoogleBooksService;
 use App\Services\ScheduleGeneratorService;
@@ -9,62 +10,115 @@ use App\Services\TmdbService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class ProjectEditor extends Component
 {
+    private const MAX_LAYERS = 50;
+
+    private const MAX_ENTRIES_PER_LAYER = 500;
+
+    private const SEARCHES_PER_MINUTE = 60;
+
+    #[Locked]
     public Project $project;
 
     public string $title = '';
 
     public string $description = '';
 
+    #[Locked]
     public array $layers = [];
 
+    #[Locked]
     public array $titles = [];
 
+    #[Locked]
     public array $mediaData = [];
 
+    #[Locked]
     public ?string $bookmark = null;
 
+    #[Locked]
     public string $spaceMultiParters = 'normal';
 
+    #[Locked]
     public float|int $streak = 0;
 
+    #[Locked]
     public float|int $goal = 0;
 
+    #[Locked]
     public ?float $streakDuration = null;
 
+    #[Locked]
     public ?int $streaksPerSession = null;
 
+    #[Locked]
     public ?float $sessionDuration = null;
 
+    #[Locked]
     public bool $showStreaks = true;
 
+    #[Locked]
     public bool $groupStreaks = false;
 
     public string $searchQuery = '';
 
+    #[Locked]
     public string $searchTab = 'tv-movies';
 
+    #[Locked]
     public array $searchResults = [];
 
+    #[Locked]
     public ?string $searchError = null;
 
+    #[Locked]
     public ?string $mediaRefreshError = null;
 
+    #[Locked]
     public ?int $activeTargetLayer = null;
 
     /**
      * Shown when an edit is attempted while a bookmark exists: completed content must be removed first,
      * because edits would otherwise shift entry positions out from under the bookmark.
      */
+    #[Locked]
     public bool $showRipplePopup = false;
+
+    /**
+     * The schedule's last_modified as this page knows it, to notice edits made elsewhere.
+     */
+    #[Locked]
+    public ?int $knownVersion = null;
+
+    /**
+     * Shows an edit was refused because the schedule had changed elsewhere.
+     */
+    #[Locked]
+    public bool $reloadedElsewhere = false;
 
     public function mount(Project $project)
     {
         $this->project = $project;
         $this->authorizeProjectAccess();
+        $this->loadFromProject();
+    }
+
+    public function hydrate(): void
+    {
+        $this->authorizeProjectAccess();
+        $this->reloadedElsewhere = false;
+    }
+
+    private function loadFromProject(): void
+    {
+        $project = $this->project;
+        $this->knownVersion = $project->last_modified;
         $this->title = $project->title ?: 'Untitled Schedule';
         $this->description = $project->description ?: 'No Description';
         $this->layers = $this->mapStoredLayers($project->layers ?? []) ?: [[]];
@@ -157,9 +211,17 @@ class ProjectEditor extends Component
             return;
         }
 
+        if (! $this->withinMediaLimit()) {
+            $this->searchError = 'Too many searches. Please wait a minute.';
+
+            return;
+        }
+
+        $query = mb_substr($this->searchQuery, 0, 200);
+
         try {
             if ($this->searchTab === 'books') {
-                $this->searchResults = app(GoogleBooksService::class)->search($this->searchQuery);
+                $this->searchResults = app(GoogleBooksService::class)->search($query);
 
                 foreach ($this->searchResults as &$book) {
                     $book['image'] = $book['thumbnail'] ?: 'https://via.placeholder.com/80';
@@ -169,7 +231,7 @@ class ProjectEditor extends Component
                 return;
             }
 
-            $this->searchResults = collect(app(TmdbService::class)->search($this->searchQuery))
+            $this->searchResults = collect(app(TmdbService::class)->search($query))
                 ->filter(fn (array $result) => in_array($result['media_type'] ?? null, ['tv', 'movie'], true))
                 ->map(function (array $result): array {
                     $result['title'] = $result['title'] ?? $result['name'] ?? '';
@@ -183,7 +245,9 @@ class ProjectEditor extends Component
                 ->all();
         } catch (ConnectionException|RequestException $exception) {
             report($exception);
-            $this->searchError = 'Search failed.';
+            $this->searchError = $this->searchTab === 'books'
+                ? "Book search isn't available right now. You can add the book as a custom entry, under Other."
+                : 'Search failed.';
         }
     }
 
@@ -193,6 +257,8 @@ class ProjectEditor extends Component
         if ($this->blockedByBookmark()) {
             return;
         }
+
+        abort_if(count($this->layers) >= self::MAX_LAYERS, 422, 'This schedule has as many layers as it can hold.');
 
         $this->layers[] = [];
         $this->titles[] = null;
@@ -208,7 +274,8 @@ class ProjectEditor extends Component
             $this->titles[$i] = null;
         }
 
-        $this->titles[$index] = trim($title) !== '' ? trim($title) : null;
+        $title = mb_substr(trim($title), 0, 255);
+        $this->titles[$index] = $title !== '' ? $title : null;
         $this->save();
     }
 
@@ -311,6 +378,7 @@ class ProjectEditor extends Component
             'term' => 'Part',
             'runtime' => 30,
         ];
+        $this->abortIfLayerFull($layerIndex);
         $this->layers[$layerIndex][] = ['ref' => ['custom', $customId]];
 
         $this->closeAddEntryModal();
@@ -322,6 +390,7 @@ class ProjectEditor extends Component
         $this->authorizeProjectAccess();
         abort_unless(is_array($this->layers[$layerIndex] ?? null), 404);
 
+        $this->abortIfLayerFull($layerIndex);
         $this->layers[$layerIndex][] = ['barrier' => 0];
         $this->closeAddEntryModal();
         $this->save();
@@ -390,7 +459,7 @@ class ProjectEditor extends Component
         }
 
         if ($setting === 'term') {
-            $this->mediaData['custom'][$customId]['term'] = trim($value)
+            $this->mediaData['custom'][$customId]['term'] = mb_substr(trim($value), 0, 100)
                 ?: ($this->mediaData['custom'][$customId]['term'] ?? 'Part');
         } else {
             abort_unless(in_array($setting, ['repeat', 'offset', 'runtime'], true), 404);
@@ -399,10 +468,8 @@ class ProjectEditor extends Component
             abort_unless(filter_var($value, FILTER_VALIDATE_INT) !== false, 422, 'Enter a whole number.');
 
             $minimum = $setting === 'offset' ? 0 : 1;
-            $this->mediaData['custom'][$customId][$setting] = max(
-                (int) $value,
-                $minimum,
-            );
+            $maximum = $setting === 'repeat' ? ScheduleGeneratorService::MAX_REPEAT : 10000;
+            $this->mediaData['custom'][$customId][$setting] = min(max((int) $value, $minimum), $maximum);
         }
 
         $this->save();
@@ -427,6 +494,8 @@ class ProjectEditor extends Component
 
         abort_unless(is_array($this->mediaData[$type] ?? null), 404);
         abort_unless(is_array($this->mediaData[$type][$id] ?? null), 404);
+
+        $title = mb_substr(trim($title), 0, 255);
 
         if ($type === 'custom') {
             $this->mediaData[$type][$id]['title'] = trim($title) ?: 'Custom Set';
@@ -460,6 +529,12 @@ class ProjectEditor extends Component
 
         $this->mediaRefreshError = null;
 
+        if (! $this->withinMediaLimit()) {
+            $this->mediaRefreshError = 'Too many requests. Please wait a minute.';
+
+            return;
+        }
+
         try {
             $details = app(TmdbService::class)->fetchMedia($type, (string) $mediaId);
         } catch (ConnectionException|RequestException $exception) {
@@ -487,8 +562,20 @@ class ProjectEditor extends Component
         abort_unless(array_key_exists($layerIndex, $this->layers), 404);
         abort_unless(in_array($type, ['tv', 'movie'], true) && $id > 0, 404);
 
-        $tmdb = app(TmdbService::class);
-        $details = $tmdb->fetchMedia($type, (string) $id);
+        if (! $this->withinMediaLimit()) {
+            $this->searchError = 'Too many requests. Please wait a minute.';
+
+            return;
+        }
+
+        try {
+            $details = app(TmdbService::class)->fetchMedia($type, (string) $id);
+        } catch (ConnectionException|RequestException $exception) {
+            report($exception);
+            $this->searchError = 'Its details could not be loaded. Please try again.';
+
+            return;
+        }
 
         abort_if($details === [], 502, 'Media details could not be loaded.');
         abort_unless(
@@ -500,6 +587,7 @@ class ProjectEditor extends Component
         $details['type'] = $type;
         $details['id'] = $id;
         $this->mediaData[$type][$id] = $details;
+        $this->abortIfLayerFull($layerIndex);
         $this->layers[$layerIndex][] = ['ref' => [$type, $id]];
 
         $this->searchQuery = '';
@@ -566,6 +654,7 @@ class ProjectEditor extends Component
             'year' => $result['year'] ?: ($result['publishedYear'] ?? ''),
         ];
         $this->mediaData['book'][$bookId] = $book;
+        $this->abortIfLayerFull($layerIndex);
         $this->layers[$layerIndex][] = ['ref' => ['book', $bookId]];
         $this->closeAddEntryModal();
 
@@ -575,6 +664,7 @@ class ProjectEditor extends Component
     public function toggleBookmark(?string $posId): void
     {
         $this->authorizeProjectAccess();
+        abort_if($posId !== null && strlen($posId) > 200, 404);
         if ($this->bookmark === $posId) {
             $this->bookmark = null;
         } else {
@@ -599,7 +689,7 @@ class ProjectEditor extends Component
             return;
         }
 
-        $this->streak = max(0, (float) $value);
+        $this->streak = min(max(0, (float) $value), 25);
         $this->save();
     }
 
@@ -610,7 +700,7 @@ class ProjectEditor extends Component
             return;
         }
 
-        $this->goal = max(0, (float) $value);
+        $this->goal = min(max(0, (float) $value), 25);
         $this->save();
     }
 
@@ -785,11 +875,19 @@ class ProjectEditor extends Component
     {
         $this->authorizeProjectAccess();
 
+        // Someone else, or another tab, has saved since: saving the whole schedule now would undo their work.
+        if ($this->project->last_modified !== $this->knownVersion) {
+            $this->loadFromProject();
+            $this->reloadedElsewhere = true;
+
+            return;
+        }
+
         $this->title = trim($this->title) !== ''
-            ? $this->title
+            ? mb_substr(trim($this->title), 0, 255)
             : ($this->project->title ?: 'Untitled Schedule');
         $this->description = trim($this->description) !== ''
-            ? $this->description
+            ? mb_substr(trim($this->description), 0, 5000)
             : ($this->project->description ?: 'No Description');
 
         $streak = max(0, (float) $this->streak);
@@ -812,8 +910,70 @@ class ProjectEditor extends Component
             'session_duration' => $this->sessionDuration,
             'show_streaks' => $this->showStreaks,
             'group_streaks' => $this->groupStreaks,
-            'last_modified' => time() * 1000,
+            'last_modified' => max((int) (microtime(true) * 1000), $this->knownVersion + 1),
         ]);
+        $this->knownVersion = $this->project->last_modified;
+    }
+
+    /**
+     * A show is added without its episodes' IMDB ids, as they take a request each. The page asks for them here
+     * while any show is waiting.
+     */
+    public function fillImdbIds(): void
+    {
+        $this->authorizeProjectAccess();
+        $changed = false;
+
+        foreach ($this->showsAwaitingImdbIds() as $showId) {
+            $showId = (string) $showId;
+            $imdbIds = Cache::get(FetchImdbIds::cacheKey($showId));
+
+            if ($imdbIds === null) {
+                // One attempt at a time, and no more than one every ten minutes if it keeps failing
+                if (Cache::add('imdb-ids-asked:'.$showId, true, now()->addMinutes(10))) {
+                    FetchImdbIds::dispatchAfterResponse($showId, $this->mediaData['tv'][$showId]['seasons'] ?? []);
+                }
+
+                continue;
+            }
+
+            foreach ($this->mediaData['tv'][$showId]['seasons'] ?? [] as $seasonIndex => $season) {
+                foreach ($season['episodes'] ?? [] as $episodeIndex => $episode) {
+                    $this->mediaData['tv'][$showId]['seasons'][$seasonIndex]['episodes'][$episodeIndex]['imdb_id']
+                        = $imdbIds[$episode['id'] ?? ''] ?? $episode['imdb_id'] ?? null;
+                }
+            }
+
+            $this->mediaData['tv'][$showId]['imdb_pending'] = false;
+            $changed = true;
+        }
+
+        $changed ? $this->save() : $this->skipRender();
+    }
+
+    /**
+     * @return array<int, int|string>
+     */
+    private function showsAwaitingImdbIds(): array
+    {
+        return collect($this->mediaData['tv'] ?? [])
+            ->filter(fn (mixed $show): bool => is_array($show) && ($show['imdb_pending'] ?? false) === true)
+            ->keys()
+            ->all();
+    }
+
+    private function withinMediaLimit(): bool
+    {
+        return RateLimiter::attempt('media:'.Auth::id(), self::SEARCHES_PER_MINUTE, fn (): bool => true);
+    }
+
+    private function abortIfLayerFull(int $layerIndex): void
+    {
+        abort_if(
+            count($this->layers[$layerIndex]) >= self::MAX_ENTRIES_PER_LAYER,
+            422,
+            'This layer has as many entries as it can hold.',
+        );
     }
 
     /**
@@ -896,6 +1056,7 @@ class ProjectEditor extends Component
 
         return view('livewire.project-editor', [
             'scheduleData' => $scheduleData,
+            'awaitingImdbIds' => $this->showsAwaitingImdbIds() !== [],
         ])->layout('layouts.app', ['page' => 'project'])->title($this->title.' | SeriesMingle');
     }
 }

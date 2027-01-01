@@ -33,29 +33,41 @@ class SocialiteController extends Controller
         try {
             $googleUser = Socialite::driver('google')->user();
 
-            $user = User::where('google_id', $googleUser->getId())
-                ->orWhere('email', $googleUser->getEmail())
-                ->first();
+            $email = Str::lower((string) $googleUser->getEmail());
 
-            if ($user) {
-                $user->update([
-                    'google_id' => $googleUser->getId(),
-                    'avatar' => $googleUser->getAvatar(),
-                ]);
-            } else {
-                $user = User::create([
-                    'name' => $googleUser->getName() ?? $googleUser->getNickname() ?? 'User',
-                    'email' => $googleUser->getEmail(),
-                    'google_id' => $googleUser->getId(),
-                    'avatar' => $googleUser->getAvatar(),
-                    'firebase_uid' => (string) Str::uuid(),
-                ]);
+            if ($email === '' || ! filter_var($googleUser->user['email_verified'] ?? $googleUser->user['verified_email'] ?? false, FILTER_VALIDATE_BOOL)) {
+                return redirect()->route('login')->with('error', 'Your Google account needs a verified email address.');
             }
+
+            $user = User::where('google_id', $googleUser->getId())->first();
+
+            if (! $user) {
+                $user = User::firstOrNew(['email' => $email]);
+
+                // Anyone can register an address they don't own. Google has just proven whose it is, so a password
+                // set before that must not keep working.
+                if ($user->exists && $user->email_verified_at === null) {
+                    $user->revokeUnprovenAccess();
+                }
+
+                if (! $user->exists) {
+                    $user->name = $googleUser->getName() ?? $googleUser->getNickname() ?? 'User';
+                }
+
+                $user->email_verified_at ??= now();
+            }
+
+            $user->fill([
+                'google_id' => $googleUser->getId(),
+                'avatar' => $googleUser->getAvatar(),
+            ])->save();
 
             Auth::login($user, true);
 
             return redirect()->intended('/dashboard');
         } catch (\Exception $e) {
+            report($e);
+
             return redirect()->route('login')->with('error', 'Google login failed. Please try again.');
         }
     }

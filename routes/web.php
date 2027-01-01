@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ProfileController;
 use App\Livewire\Dashboard;
 use App\Livewire\ProjectEditor;
 use App\Models\Project;
@@ -35,26 +36,18 @@ Route::get('/', function (ScheduleGeneratorService $scheduleGenerator) {
     ]);
 })->name('home');
 
+// Public pages only: schedules are private, so their addresses don't belong in here.
 Route::get('/sitemap.xml', function () {
-    $projects = Project::select('id', 'updated_at')->get();
+    $pages = [['/', 'weekly', '1.0'], ['/login', 'monthly', '0.5']];
 
-    $content = '<?xml version="1.0" encoding="UTF-8"?>';
-    $content .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
-    $content .= '<url><loc>'.url('/').'</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>';
-    $content .= '<url><loc>'.url('/login').'</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>';
+    $urls = collect($pages)
+        ->map(fn (array $page): string => '<url><loc>'.e(url($page[0]))."</loc><changefreq>{$page[1]}</changefreq><priority>{$page[2]}</priority></url>")
+        ->implode('');
 
-    foreach ($projects as $p) {
-        $content .= '<url>';
-        $content .= '<loc>'.url('/project/'.$p->id).'</loc>';
-        $content .= '<lastmod>'.$p->updated_at->toAtomString().'</lastmod>';
-        $content .= '<changefreq>weekly</changefreq>';
-        $content .= '<priority>0.8</priority>';
-        $content .= '</url>';
-    }
-
-    $content .= '</urlset>';
-
-    return response($content, 200)->header('Content-Type', 'text/xml');
+    return response(
+        '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'.$urls.'</urlset>',
+        200,
+    )->header('Content-Type', 'text/xml');
 });
 
 Route::get('/__dev/auth', function () {
@@ -73,6 +66,10 @@ Route::get('/__dev/auth', function () {
 })->middleware('guest')->name('dev.auth');
 
 Route::middleware('auth')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
     Route::get('/dashboard', Dashboard::class)->name('dashboard');
     Route::get('/project/{project}', ProjectEditor::class)->name('project.show');
     Route::get('/projects/{project}', function (Project $project) {

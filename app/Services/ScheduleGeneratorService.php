@@ -10,6 +10,9 @@ namespace App\Services;
  */
 class ScheduleGeneratorService
 {
+    /** Far more parts than anyone needs, but few enough to lay out. */
+    public const MAX_REPEAT = 1000;
+
     public function __construct(private readonly ColorGeneratorService $colorGenerator) {}
 
     /**
@@ -309,7 +312,7 @@ class ScheduleGeneratorService
                     if ($type === 'movie') {
                         $items[] = array_merge($entry, ['average_run_time' => 30]);
                     } elseif ($type === 'custom') {
-                        $repeat = max(1, (int) ($entry['repeat'] ?? 1));
+                        $repeat = min(max(1, (int) ($entry['repeat'] ?? 1)), self::MAX_REPEAT);
                         $subEntries = array_fill(0, $repeat, $entry);
                         $items[] = array_merge($entry, ['entries' => $subEntries]);
                     } elseif ($type === 'book') {

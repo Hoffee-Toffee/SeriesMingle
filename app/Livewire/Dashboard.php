@@ -37,20 +37,12 @@ class Dashboard extends Component
 
         abort_unless($ownsProject || $isMember, 404);
 
-        $cloned = Project::create([
+        $cloned = $project->replicate(['id']);
+        $cloned->fill([
             'user_id' => $userUid,
             'title' => "Clone of '".($project->title ?: 'Untitled Schedule')."'",
-            'description' => $project->description,
-            'layers' => $project->layers,
-            'data' => $project->data,
-            'space_multi_parters' => $project->space_multi_parters,
-            'streak_duration' => $project->streak_duration,
-            'streaks_per_session' => $project->streaks_per_session,
-            'session_duration' => $project->session_duration,
-            'show_streaks' => $project->show_streaks,
-            'group_streaks' => $project->group_streaks,
             'last_modified' => time() * 1000,
-        ]);
+        ])->save();
 
         return redirect()->route('project.show', $cloned->id);
     }

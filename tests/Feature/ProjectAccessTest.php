@@ -42,8 +42,8 @@ class ProjectAccessTest extends TestCase
 
         $this->get('/sitemap.xml')
             ->assertOk()
-            ->assertSee(url('/project/'.$project->id))
-            ->assertDontSee(url('/projects/'.$project->id));
+            ->assertSee(url('/login'))
+            ->assertDontSee($project->id);
     }
 
     public function test_project_owner_can_open_their_project(): void
@@ -152,7 +152,7 @@ class ProjectAccessTest extends TestCase
 
         Livewire::actingAs($owner)
             ->test(ProjectEditor::class, ['project' => $project])
-            ->set('titles.1', 'Shows to watch')
+            ->call('updateLayerTitle', 1, 'Shows to watch')
             ->call('removeLayer', 0);
 
         $this->assertSame(['Shows to watch'], $project->fresh()->titles);
@@ -587,8 +587,8 @@ class ProjectAccessTest extends TestCase
             ->assertSet('searchError', 'Search failed.')
             ->assertSee('Search failed.')
             ->call('setSearchTab', 'books')
-            ->assertSet('searchError', 'Search failed.')
-            ->assertSee('Search failed.');
+            ->assertSet('searchError', "Book search isn't available right now. You can add the book as a custom entry, under Other.")
+            ->assertSee('You can add the book as a custom entry');
     }
 
     public function test_users_without_project_access_cannot_open_the_project(): void

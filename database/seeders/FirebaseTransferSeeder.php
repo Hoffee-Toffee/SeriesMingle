@@ -9,6 +9,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class FirebaseTransferSeeder extends Seeder
 {
@@ -68,8 +69,19 @@ class FirebaseTransferSeeder extends Seeder
 
     private function importUser(array $uData): User
     {
-        $email = $uData['email'] ?? (($uData['firebase_uid'] ?? $uData['uid'] ?? null).'@placeholder.com');
+        $uData = $this->normalizeUser($uData);
+        $email = Str::lower($uData['email'] ?? (($uData['firebase_uid'] ?? $uData['uid'] ?? null).'@placeholder.invalid'));
         $user = User::firstOrNew(['email' => $email]);
+
+        // These schedules belong to whoever owns the address, which a password alone doesn't prove.
+        if ($user->exists && $user->email_verified_at === null) {
+            $user->revokeUnprovenAccess();
+        }
+
+        if ($uData['email_verified'] ?? false) {
+            $user->email_verified_at ??= now();
+        }
+
         $user->firebase_uid = $uData['firebase_uid'] ?? $uData['uid'] ?? null;
 
         if (array_key_exists('name', $uData) || array_key_exists('displayName', $uData)) {
@@ -103,10 +115,7 @@ class FirebaseTransferSeeder extends Seeder
                 'titles' => is_string($pData['titles'] ?? null) ? json_decode($pData['titles'], true) : ($pData['titles'] ?? []),
                 'data' => is_string($pData['data'] ?? null) ? json_decode($pData['data'], true) : ($pData['data'] ?? []),
                 'bookmark' => $pData['bookmark'] ?? null,
-                'space_multi_parters' => $pData['spaceMultiParters'] ?? $pData['space_multi_parters'] ?? 'normally',
-                'streak_duration' => isset($pData['streakDuration']) ? (int) $pData['streakDuration'] : null,
-                'streaks_per_session' => isset($pData['streaksPerSession']) ? (int) $pData['streaksPerSession'] : null,
-                'session_duration' => isset($pData['sessionDuration']) ? (int) $pData['sessionDuration'] : null,
+                ...$this->scheduleSettings($pData),
                 'show_streaks' => $pData['showStreaks'] ?? $pData['show_streaks'] ?? true,
                 'group_streaks' => $pData['groupStreaks'] ?? $pData['group_streaks'] ?? false,
                 'last_modified' => $pData['lastModified'] ?? $pData['last_modified'] ?? time() * 1000,
@@ -134,6 +143,46 @@ class FirebaseTransferSeeder extends Seeder
         $project->members()->sync($knownUserIds);
 
         return $project;
+    }
+
+    /**
+     * The site calls these mpSpacing, streak and goal; goal counts streaks where there are any, and hours otherwise.
+     *
+     * @return array<string, mixed>
+     */
+    private function scheduleSettings(array $pData): array
+    {
+        $number = fn (mixed $value): ?float => is_numeric($value) ? max(0, (float) $value) : null;
+        $streak = $number($pData['streakDuration'] ?? $pData['streak'] ?? null);
+        $goal = $number($pData['goal'] ?? null);
+
+        return [
+            'space_multi_parters' => $pData['spaceMultiParters'] ?? $pData['space_multi_parters'] ?? $pData['mpSpacing'] ?? 'normal',
+            'streak_duration' => $streak,
+            'streaks_per_session' => ($number($pData['streaksPerSession'] ?? null)) ?? ($streak > 0 ? $goal : null),
+            'session_duration' => ($number($pData['sessionDuration'] ?? null)) ?? ($streak > 0 ? null : $goal),
+        ];
+    }
+
+    /**
+     * Accepts `firebase auth:export` records as they are.
+     */
+    private function normalizeUser(array $uData): array
+    {
+        if (! isset($uData['localId'])) {
+            return $uData;
+        }
+
+        $google = collect($uData['providerUserInfo'] ?? [])->firstWhere('providerId', 'google.com') ?? [];
+
+        return array_filter([
+            'uid' => $uData['localId'],
+            'email' => $uData['email'] ?? $google['email'] ?? null,
+            'name' => $uData['displayName'] ?? $google['displayName'] ?? null,
+            'avatar' => $uData['photoUrl'] ?? $google['photoUrl'] ?? null,
+            'google_id' => $google['rawId'] ?? null,
+            'email_verified' => $uData['emailVerified'] ?? null,
+        ], fn (mixed $value): bool => $value !== null);
     }
 
     private function migrateFirestoreUsers(string $firebaseProjectId): ?int

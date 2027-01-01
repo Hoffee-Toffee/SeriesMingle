@@ -21,7 +21,10 @@
                     <fieldset id="login-form">
                         <legend><h2>Sign In</h2></legend>
                         <input type="email" id="email" name="email" placeholder="Email" value="{{ old('email') }}" required autocomplete="email" autofocus>
-                <input type="password" id="password" name="password" placeholder="Password" maxlength="30" required autocomplete="current-password">
+                <input type="password" id="password" name="password" placeholder="Password" required autocomplete="current-password">
+                        @if(session('status'))
+                            <p role="status">{{ session('status') }}</p>
+                        @endif
                         @if(session('error') || $errors->any())
                 <p class="error-message">{{ session('error') ?? $errors->first() }}</p>
             @endif
@@ -37,6 +40,7 @@
             </a>
                     </fieldset>
                 </form>
+                <span><a href="{{ route('password.request') }}">Forgot your password?</a></span>
                 <span>Don't have an account? <a href="{{ route('register') }}">Create Account</a></span>
             </main>
         </div>

@@ -127,4 +127,33 @@ class FirebaseTransferSeederTest extends TestCase
             Project::findOrFail('shared-project-id')->members()->orderBy('users.firebase_uid')->pluck('users.firebase_uid')->all(),
         );
     }
+
+    public function test_import_keeps_the_sites_own_settings_and_reads_firebase_account_exports(): void
+    {
+        $squatter = User::factory()->unverified()->create(['email' => 'owner@example.test']);
+        $exportPath = storage_path('app/firebase_export.json');
+        $this->assertFileDoesNotExist($exportPath);
+        File::put($exportPath, json_encode([
+            'users' => [[
+                'localId' => 'owner-uid', 'email' => 'Owner@example.test', 'emailVerified' => true, 'passwordHash' => 'x',
+                'providerUserInfo' => [['providerId' => 'google.com', 'rawId' => 'google-9', 'displayName' => 'Owner']],
+            ]],
+            'projects' => [
+                'a' => ['user' => 'owner-uid', 'mpSpacing' => 'consec', 'streak' => 1.5, 'goal' => 3],
+                'b' => ['user' => 'owner-uid', 'mpSpacing' => 'closer', 'streak' => 0, 'goal' => 2.25],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        try {
+            $this->seed(FirebaseTransferSeeder::class);
+        } finally {
+            File::delete($exportPath);
+        }
+
+        $user = $squatter->fresh();
+        $this->assertSame(['owner-uid', 'google-9'], [$user->firebase_uid, $user->google_id]);
+        $this->assertNull($user->password);
+        $this->assertSame(['consec', 1.5, 3, null], array_values(Project::find('a')->only(['space_multi_parters', 'streak_duration', 'streaks_per_session', 'session_duration'])));
+        $this->assertSame(['closer', 2.25, null], array_values(Project::find('b')->only(['space_multi_parters', 'session_duration', 'streaks_per_session'])));
+    }
 }

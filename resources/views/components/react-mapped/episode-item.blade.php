@@ -24,7 +24,7 @@
              style="min-height: {{ $episodeDetailMinHeight }}px; max-height: calc(var(--scale) * {{ $episodeDetailMaxHeight }}px); width: calc(50% * var(--scale) - {{ $numberOfLayers }} * var(--layer-size) * var(--scale) - 5px);">
             <div style="min-height: {{ $innerMinHeight }}px; max-height: {{ $innerMaxHeight }};">
                 <div class="top-bar">
-                    <label for="bookmark-{{ $i }}" wire:click.prevent="toggleBookmark('{{ $posId }}')" wire:keydown.enter="toggleBookmark('{{ $posId }}')" role="button" tabindex="0">
+                    <label for="bookmark-{{ $i }}" wire:click.prevent="toggleBookmark(@js($posId))" wire:keydown.enter="toggleBookmark(@js($posId))" role="button" tabindex="0">
                         <i class="fa-{{ $isBookmarked ? 'solid' : 'regular' }} fa-bookmark" aria-label="Bookmark this entry"></i>
                     </label>
                     <input type="checkbox" id="bookmark-{{ $i }}" {{ $isBookmarked ? 'checked' : '' }} />

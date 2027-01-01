@@ -2,18 +2,23 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Throwable;
 
 class TmdbService
 {
+    private const CONCURRENCY = 10;
+
     protected string $apiKey;
 
     protected string $baseUrl = 'https://api.themoviedb.org/3';
 
     public function __construct()
     {
-        $this->apiKey = config('services.tmdb.key', '');
+        $this->apiKey = (string) config('services.tmdb.key', '');
     }
 
     public function search(string $query): array
@@ -22,8 +27,7 @@ class TmdbService
             return [];
         }
 
-        $response = Http::acceptJson()->timeout(10)->get("{$this->baseUrl}/search/multi", [
-            'api_key' => $this->apiKey,
+        $response = $this->request()->get("{$this->baseUrl}/search/multi", [
             'query' => $query,
         ])->throw();
 
@@ -42,11 +46,8 @@ class TmdbService
             return $this->fetchTvShow($id);
         }
 
-        $movie = Http::acceptJson()
-            ->connectTimeout(3)
-            ->timeout(10)
+        $movie = $this->request()
             ->get("{$this->baseUrl}/movie/{$id}", [
-                'api_key' => $this->apiKey,
                 'append_to_response' => 'external_ids',
                 'language' => 'en-US',
             ])
@@ -68,11 +69,8 @@ class TmdbService
 
     private function fetchTvShow(string $id): array
     {
-        $show = Http::acceptJson()
-            ->connectTimeout(3)
-            ->timeout(10)
+        $show = $this->request()
             ->get("{$this->baseUrl}/tv/{$id}", [
-                'api_key' => $this->apiKey,
                 'language' => 'en-US',
             ])
             ->throw()
@@ -86,26 +84,21 @@ class TmdbService
             $requests = [];
 
             foreach ($seasonNumbers as $seasonNumber) {
-                $requests[$seasonNumber] = $pool
-                    ->as((string) $seasonNumber)
-                    ->acceptJson()
-                    ->connectTimeout(3)
-                    ->timeout(10)
+                $requests[$seasonNumber] = $this->request($pool->as((string) $seasonNumber))
                     ->get("{$this->baseUrl}/tv/{$id}/season/{$seasonNumber}", [
-                        'api_key' => $this->apiKey,
                         'language' => 'en-US',
                     ]);
             }
 
             return $requests;
-        });
+        }, self::CONCURRENCY);
 
         $totalRuntime = 0;
         $episodesWithRuntime = 0;
         $seasons = [];
 
         foreach ($seasonResponses as $seasonNumber => $response) {
-            $seasonData = $response->throw()->json();
+            $seasonData = $this->answered($response)->json();
             abort_unless(is_array($seasonData) && is_array($seasonData['episodes'] ?? null), 502, 'TV season details could not be loaded.');
 
             $episodes = array_map(function (array $episode) use (&$totalRuntime, &$episodesWithRuntime): array {
@@ -143,5 +136,61 @@ class TmdbService
             'seasons' => $seasons,
             'imdb_pending' => true,
         ];
+    }
+
+    /**
+     * The IMDB id of every episode, by the episode's TMDB id. One request an episode, so it's asked for after a
+     * show has been added (see FetchImdbIds).
+     *
+     * @param  array<mixed>  $seasons
+     * @return array<int|string, string>
+     */
+    public function fetchImdbIds(string $showId, array $seasons): array
+    {
+        $paths = [];
+
+        foreach ($seasons as $season) {
+            foreach ($season['episodes'] ?? [] as $episode) {
+                if (isset($episode['id'], $episode['episode'], $season['season'])) {
+                    $paths[$episode['id']] = sprintf('season/%d/episode/%d', $season['season'], $episode['episode']);
+                }
+            }
+        }
+
+        $responses = Http::pool(fn (Pool $pool): array => collect($paths)
+            ->map(fn (string $path, int|string $episodeId) => $this->request($pool->as((string) $episodeId))
+                ->get("{$this->baseUrl}/tv/{$showId}/{$path}/external_ids"))
+            ->all(), self::CONCURRENCY);
+
+        return collect($responses)
+            ->map(fn (mixed $response): mixed => $response instanceof Response && $response->notFound()
+                ? null
+                : $this->answered($response)->json('imdb_id'))
+            ->filter(fn (mixed $imdbId): bool => is_string($imdbId) && preg_match('/^tt\d+$/', $imdbId) === 1)
+            ->all();
+    }
+
+    /**
+     * TMDB gives out a short API key and a long read access token: either works here.
+     */
+    private function request(?PendingRequest $request = null): PendingRequest
+    {
+        $request = ($request ?? Http::createPendingRequest())->acceptJson()->connectTimeout(3)->timeout(10);
+
+        return str_contains($this->apiKey, '.')
+            ? $request->withToken($this->apiKey)
+            : $request->withQueryParameters(['api_key' => $this->apiKey]);
+    }
+
+    /**
+     * A pool hands back connection failures instead of throwing them.
+     */
+    private function answered(mixed $response): Response
+    {
+        if ($response instanceof Throwable) {
+            throw $response;
+        }
+
+        return $response->throw();
     }
 }

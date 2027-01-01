@@ -21,8 +21,8 @@
                     <fieldset id="login-form">
                         <legend><h2>Create Account</h2></legend>
                         <input type="email" id="email" name="email" placeholder="Email" value="{{ old('email') }}" required autocomplete="email" autofocus>
-                <input type="password" id="password" name="password" placeholder="Password" maxlength="30" required autocomplete="new-password">
-                <input type="password" id="password_confirmation" name="password_confirmation" placeholder="Confirm password" maxlength="30" required autocomplete="new-password">
+                <input type="password" id="password" name="password" placeholder="Password" required autocomplete="new-password">
+                <input type="password" id="password_confirmation" name="password_confirmation" placeholder="Confirm password" required autocomplete="new-password">
                         @if(session('error') || $errors->any())
                 <p class="error-message">{{ session('error') ?? $errors->first() }}</p>
             @endif
