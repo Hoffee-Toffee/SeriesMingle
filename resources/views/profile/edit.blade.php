@@ -5,7 +5,7 @@
     @php($hasPassword = $user->password !== null)
     @include('components.react-mapped.nav-dashboard')
     <div id="login">
-        <main>
+        <main style="color: white">
             <h1>Account</h1>
             <p>Signed in as {{ $user->email }}</p>
             @if(session('status') === 'password-updated')
