@@ -42,5 +42,6 @@
             </main>
         </div>
     </div>
+<x-firebase-login />
 </body>
 </html>

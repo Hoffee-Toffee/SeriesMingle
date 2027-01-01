@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
+use App\Http\Controllers\Auth\FirebaseLoginController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
@@ -34,6 +35,9 @@ Route::middleware('guest')->group(function () {
         ->middleware('throttle:10,1')
         ->name('password.store');
 
+    Route::post('auth/firebase', [FirebaseLoginController::class, 'store'])
+        ->middleware('throttle:20,1')
+        ->name('auth.firebase');
     Route::get('auth/google', [SocialiteController::class, 'redirectToGoogle'])
         ->name('auth.google');
     Route::get('auth/google/callback', [SocialiteController::class, 'handleGoogleCallback']);

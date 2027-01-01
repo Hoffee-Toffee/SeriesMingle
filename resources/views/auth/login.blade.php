@@ -16,7 +16,7 @@
             <main>
                 <img src="{{ asset('react-mapped/assets/icons/icon.png') }}" alt="Series Mingle logo" id="logo">
                 <h1><span>Series</span><span>Mingle</span></h1>
-                <form method="POST" action="{{ route('login') }}">
+                <form method="POST" action="{{ route('login') }}" data-login>
                     @csrf
                     <fieldset id="login-form">
                         <legend><h2>Sign In</h2></legend>
@@ -45,5 +45,6 @@
             </main>
         </div>
     </div>
+<x-firebase-login />
 </body>
 </html>
