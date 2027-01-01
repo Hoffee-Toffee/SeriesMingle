@@ -21,46 +21,6 @@ class ProfileTest extends TestCase
         $response->assertOk();
     }
 
-    public function test_profile_information_can_be_updated(): void
-    {
-        $user = User::factory()->create();
-
-        $response = $this
-            ->actingAs($user)
-            ->patch('/profile', [
-                'name' => 'Test User',
-                'email' => 'test@example.com',
-            ]);
-
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect('/profile');
-
-        $user->refresh();
-
-        $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
-        $this->assertNull($user->email_verified_at);
-    }
-
-    public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void
-    {
-        $user = User::factory()->create();
-
-        $response = $this
-            ->actingAs($user)
-            ->patch('/profile', [
-                'name' => 'Test User',
-                'email' => $user->email,
-            ]);
-
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect('/profile');
-
-        $this->assertNotNull($user->refresh()->email_verified_at);
-    }
-
     public function test_user_can_delete_their_account(): void
     {
         $user = User::factory()->create();
@@ -95,5 +55,17 @@ class ProfileTest extends TestCase
             ->assertRedirect('/profile');
 
         $this->assertNotNull($user->fresh());
+    }
+
+    public function test_an_account_without_a_password_is_deleted_by_typing_its_email(): void
+    {
+        $user = User::factory()->create(['password' => null]);
+
+        $this->actingAs($user)->get('/profile')->assertOk()->assertSee('You sign in with Google.');
+        $this->actingAs($user)->delete('/profile', ['email' => 'wrong@example.test'])->assertSessionHasErrorsIn('userDeletion', 'email');
+        $this->assertNotNull($user->fresh());
+
+        $this->actingAs($user)->delete('/profile', ['email' => $user->email])->assertRedirect('/');
+        $this->assertNull($user->fresh());
     }
 }

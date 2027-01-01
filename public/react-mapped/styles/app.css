@@ -317,12 +317,10 @@ header #nav-toggle-label span {
     url("../assets/fonts/fredoka-one-latin-400-normal.woff") format("woff");
 }
 
-/* Aber Mono: uses a local copy when public/react-mapped/assets/fonts/aber-mono.woff2 exists,
-   otherwise falls back to the original remote host. */
+/* Aber Mono, from the host the original site uses */
 @font-face {
   font-family: "Aber Mono";
   font-display: swap;
-  src: url("../assets/fonts/aber-mono.woff2") format("woff2"),
-    url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.woff2") format("woff2"),
+  src: url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.woff2") format("woff2"),
     url("https://db.onlinewebfonts.com/t/43366a6208b6906d46c7ef4b4c4eba0f.woff") format("woff");
 }
