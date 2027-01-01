@@ -243,6 +243,14 @@ class SecurityTest extends TestCase
         Notification::assertSentTimes(ResetPassword::class, 1);
     }
 
+    public function test_a_mail_failure_does_not_reveal_who_has_an_account(): void
+    {
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+        $user = User::factory()->create();
+
+        $this->post('/forgot-password', ['email' => $user->email])->assertRedirect()->assertSessionHas('status');
+    }
+
     public function test_pages_send_security_headers(): void
     {
         $this->get('/login')->assertHeader('X-Frame-Options', 'DENY')->assertHeader('X-Content-Type-Options', 'nosniff');

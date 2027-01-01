@@ -30,8 +30,9 @@ class PasswordResetLinkController extends Controller
             'email' => ['required', 'email'],
         ]);
 
-        // The same answer whether or not the address has an account, so this can't be used to find out.
-        Password::sendResetLink($request->only('email'));
+        // The same answer, just as fast, whether or not the address has an account, so this can't be used to find out.
+        $credentials = $request->only('email');
+        defer(fn () => Password::sendResetLink($credentials));
 
         return back()->with('status', 'If that address has an account, a link is on its way to it.');
     }
